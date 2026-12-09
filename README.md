@@ -43,12 +43,20 @@ or third-party canary service.
 
 ## Install
 
+From crates.io, with Rust 1.89 or newer:
+
 ```sh
-cargo install --locked --git https://github.com/notzenco/agent-tripwire
+cargo install --locked agent-tripwire
 ```
 
-Or from a checkout: `cargo install --locked --path .`. The binary is named
-`tripwire`. It supports macOS and Linux.
+Or download a prebuilt binary for macOS or Linux from the
+[releases page](https://github.com/notzenco/agent-tripwire/releases), check
+it against the `.sha256` file beside it, and put `tripwire` on your `PATH`.
+From a checkout: `cargo install --locked --path .`.
+
+The crate is `agent-tripwire`; the binary it installs is named `tripwire`.
+It supports macOS and Linux. Windows is not supported, because planting
+relies on Unix file modes, `O_NOFOLLOW` and the password database.
 
 ## Commands
 
