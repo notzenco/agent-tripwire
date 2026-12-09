@@ -133,6 +133,9 @@ jobs:
     name: Publish to crates.io
     needs: publish
     runs-on: ubuntu-latest
+    # The environment waits for an owner's approval and only admits v* tags;
+    # crates.io accepts tokens from this environment and no other.
+    environment: crates-io
     permissions:
       contents: read
       # Trusted publishing swaps this job's OIDC token for a short-lived

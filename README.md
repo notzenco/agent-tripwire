@@ -265,7 +265,9 @@ Set the new version in `Cargo.toml`, add a section for it to
 [CHANGELOG.md](CHANGELOG.md), and push a `vX.Y.Z` tag from `main`. The
 Release workflow builds the binaries, publishes the GitHub release with
 the changelog section as its notes, and publishes the crate to crates.io
-through trusted publishing, so no registry token is stored anywhere.
+through trusted publishing, so no registry token is stored anywhere. That
+last job waits for an owner to approve the `crates-io` environment in the
+workflow run, and crates.io accepts no other way to publish the crate.
 
 ## License
 
