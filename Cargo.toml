@@ -9,6 +9,7 @@ repository = "https://github.com/notzenco/agent-tripwire"
 readme = "README.md"
 keywords = ["security", "honeytoken", "ai-agents", "canary", "detection"]
 categories = ["command-line-utilities", "development-tools"]
+exclude = ["/.github/"]
 
 [dependencies]
 anyhow = "1.0.104"

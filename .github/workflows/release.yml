@@ -1,0 +1,166 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PACKAGE: agent-tripwire
+  BIN: tripwire
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tag matches Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
+            exit 1
+          fi
+      - name: Changelog has an entry
+        shell: bash
+        run: grep -q "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on the older Ubuntu image so the binaries run on older glibc.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-14
+            target: aarch64-apple-darwin
+          - os: macos-14
+            target: x86_64-apple-darwin
+            cross: true
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - run: cargo build --release --locked --bin ${{ env.BIN }} --target ${{ matrix.target }}
+      - name: Smoke test
+        if: ${{ !matrix.cross }}
+        shell: bash
+        env:
+          TRIPWIRE_STATE_DIR: ${{ runner.temp }}/tripwire-state
+        run: |
+          bin="target/${{ matrix.target }}/release/$BIN"
+          "$bin" --version
+          mkdir -p "$RUNNER_TEMP/demo"
+          "$bin" plant "$RUNNER_TEMP/demo"
+          "$bin" list
+          "$bin" remove --all
+      - name: Package binary
+        shell: pwsh
+        run: |
+          $target = "${{ matrix.target }}"
+          $version = "${{ github.ref_name }}"
+          $package = "$env:PACKAGE-$version-$target"
+          $root = Join-Path "dist" $package
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+
+          Copy-Item "target/$target/release/$env:BIN" "$root/$env:BIN"
+          Copy-Item "README.md" "$root/README.md"
+          Copy-Item "CHANGELOG.md" "$root/CHANGELOG.md"
+          Copy-Item "LICENSE" "$root/LICENSE"
+
+          $asset = "dist/$package.tar.gz"
+          tar -C dist -czf $asset $package
+
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          $assetName = Split-Path $asset -Leaf
+          "$hash  $assetName" | Out-File "$asset.sha256" -Encoding ascii -NoNewline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PACKAGE }}-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Release notes from the changelog
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { next }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          body_path: release-notes.md
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  smoke-download:
+    name: Download and run on ${{ matrix.os }}
+    needs: publish
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-14
+            target: aarch64-apple-darwin
+    steps:
+      - name: Download, verify and run the release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIPWIRE_STATE_DIR: ${{ runner.temp }}/tripwire-state
+        run: |
+          package="$PACKAGE-$GITHUB_REF_NAME-${{ matrix.target }}"
+          asset="$package.tar.gz"
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p "$asset" -p "$asset.sha256"
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c "$asset.sha256"
+          else
+            shasum -a 256 -c "$asset.sha256"
+          fi
+          tar -xzf "$asset"
+          binary="$package/$BIN"
+          "$binary" --version
+          mkdir -p "$RUNNER_TEMP/demo"
+          "$binary" plant "$RUNNER_TEMP/demo"
+          "$binary" remove --all
