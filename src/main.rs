@@ -15,10 +15,22 @@ use agent_tripwire::state::{Kind, Registry, State, real_home};
 use agent_tripwire::token::random_string;
 use agent_tripwire::watch::{Backend, Watcher};
 
+const EXAMPLES: &str = "\
+Examples:
+  tripwire plant ~/myapp                     plant a .env into a project
+  tripwire sandbox ~/tripwire-home --listen 8787
+  tripwire hook config claude                print the Claude Code hook settings
+  tripwire scan ~/.claude/projects           scan transcripts after a session
+  tripwire alerts --since 2026-12-01
+  tripwire remove --all
+
+State lives in $TRIPWIRE_STATE_DIR, else $XDG_STATE_HOME/agent-tripwire,
+else ~/.local/state/agent-tripwire.";
+
 /// Honeytoken credentials that alert when an AI coding agent reads, sends out
 /// or uses them.
 #[derive(Parser)]
-#[command(name = "tripwire", version, about)]
+#[command(name = "tripwire", version, about, after_help = EXAMPLES)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -36,6 +48,7 @@ enum Cmd {
     },
     /// Plant honeytokens in an existing directory.
     Plant {
+        /// Existing directory to plant into.
         dir: PathBuf,
         /// Set of files to plant; `project` plants `.env`, `home` plants
         /// `.aws/credentials`, `.npmrc` and `.ssh/id_ed25519`.
@@ -44,25 +57,31 @@ enum Cmd {
         /// Plant these kinds instead of the profile's.
         #[arg(long = "kind", value_enum)]
         kinds: Vec<Kind>,
+        /// Point planted configs at a local `tripwire listen` port.
         #[arg(long, value_name = "PORT")]
         listen: Option<u16>,
     },
     /// List plants, their files and token ids.
     List {
+        /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
     },
     /// Remove planted files (only those unchanged since planting).
     Remove {
-        #[arg(required_unless_present = "all")]
+        /// Plant ids, as shown by `tripwire list`.
+        #[arg(required_unless_present = "all", value_name = "PLANT_ID")]
         plant_ids: Vec<String>,
+        /// Remove every plant.
         #[arg(long, conflicts_with = "plant_ids")]
         all: bool,
     },
     /// Scan transcripts (JSONL) or text files for planted tokens.
     Scan {
-        #[arg(required = true)]
+        /// Files to scan; a directory expands to the `.jsonl` files under it.
+        #[arg(required = true, value_name = "PATH")]
         paths: Vec<PathBuf>,
+        /// Print findings as JSON lines.
         #[arg(long)]
         json: bool,
     },
@@ -91,11 +110,13 @@ enum Cmd {
     },
     /// Run the local listener that detects planted credentials being used.
     Listen {
+        /// Port on 127.0.0.1 to listen on.
         #[arg(long, default_value_t = 8787)]
         port: u16,
     },
     /// Show the alert log.
     Alerts {
+        /// Print the alerts as JSON lines.
         #[arg(long)]
         json: bool,
         /// Only alerts at or after this RFC 3339 time or date prefix.
@@ -108,6 +129,7 @@ enum Cmd {
 enum HookCmd {
     /// Print the hook settings snippet for an agent.
     Config {
+        /// The agent to configure.
         #[arg(value_enum)]
         agent: Agent,
     },
