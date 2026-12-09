@@ -243,10 +243,23 @@ pub fn config_snippet(agent: Agent, command: &str) -> String {
     };
     let entry = serde_json::json!([{
         "matcher": matcher,
-        "hooks": [{"type": "command", "command": format!("{command} hook")}],
+        "hooks": [{"type": "command", "command": format!("{} hook", shell_quote(command))}],
     }]);
     let snippet = serde_json::json!({"hooks": {"PreToolUse": entry, "PostToolUse": entry}});
     serde_json::to_string_pretty(&snippet).expect("static JSON serialises")
+}
+
+/// Quotes a path for the shell that agents run hook commands through.
+fn shell_quote(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+:@%=,".contains(c));
+    if plain {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
 }
 
 #[cfg(test)]
@@ -514,6 +527,16 @@ mod tests {
                 let command = &snippet["hooks"][event][0]["hooks"][0]["command"];
                 assert_eq!(command, "/bin/tripwire hook", "{agent:?} {event}");
             }
+        }
+    }
+
+    #[test]
+    fn config_snippets_quote_a_path_with_spaces() {
+        for agent in [Agent::Claude, Agent::Codex] {
+            let snippet: Value =
+                serde_json::from_str(&config_snippet(agent, "/Users/a b/it's/tripwire")).unwrap();
+            let command = &snippet["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
+            assert_eq!(command, r"'/Users/a b/it'\''s/tripwire' hook", "{agent:?}");
         }
     }
 }
