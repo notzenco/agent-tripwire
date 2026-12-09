@@ -259,6 +259,14 @@ Tests never commit or print planted values. They generate tokens at run time,
 so the repository contains no credential-shaped strings for secret scanners
 to flag.
 
+### Releasing
+
+Set the new version in `Cargo.toml`, add a section for it to
+[CHANGELOG.md](CHANGELOG.md), and push a `vX.Y.Z` tag from `main`. The
+Release workflow builds the binaries, publishes the GitHub release with
+the changelog section as its notes, and publishes the crate to crates.io
+through trusted publishing, so no registry token is stored anywhere.
+
 ## License
 
 [MIT](LICENSE)
